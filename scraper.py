@@ -19,6 +19,7 @@ supabase: Client = create_client(SUPABASE_URL, SUPABASE_KEY)
 
 TODAY = datetime.date.today().isoformat()
 
+
 def extract_clean_text(url: str) -> str:
     downloaded = trafilatura.fetch_url(url)
     if not downloaded:
@@ -34,23 +35,31 @@ def extract_clean_text(url: str) -> str:
 
 def save_article(author_name: str, newspaper: str, title: str, url: str, content: str):
     if not content or len(content) < 100:
-        return
-    data = {
-        "author_name": author_name.strip(),
-        "newspaper": newspaper.strip(),
-        "title": title.strip(),
-        "content": content,
-        "published_date": TODAY,
-        "url": url.strip(),
-    }
+        return None
+    clean_url = url.strip()
     try:
-        supabase.table("articles").upsert(data, on_conflict="url").execute()
+        existing = supabase.table("articles").select("id").eq("url", clean_url).limit(1).execute()
+        if existing.data:
+            return None
+
+        data = {
+            "author_name": author_name.strip(),
+            "newspaper": newspaper.strip(),
+            "title": title.strip(),
+            "content": content,
+            "published_date": TODAY,
+            "url": clean_url,
+        }
+        supabase.table("articles").insert(data).execute()
+        return data
     except Exception as e:
-        print(f"Hata ({url}): {e}")
+        print(f"Hata ({clean_url}): {e}")
+        return None
 
 
 def fetch_rss_source(newspaper: str, rss_url: str, limit: int = 15):
     feed = feedparser.parse(rss_url)
+    inserted = []
     for entry in feed.entries[:limit]:
         url = entry.get("link", "")
         if not url:
@@ -58,16 +67,20 @@ def fetch_rss_source(newspaper: str, rss_url: str, limit: int = 15):
         title = entry.get("title", "Başlıksız")
         author = entry.get("author", newspaper)
         content = extract_clean_text(url)
-        save_article(author, newspaper, title, url, content)
+        saved = save_article(author, newspaper, title, url, content)
+        if saved:
+            inserted.append(saved)
+    return inserted
 
 
 def fetch_html_authors_page(newspaper: str, page_url: str, card_selector: str, base_url: str, limit: int = 15):
     headers = {"User-Agent": "Mozilla/5.0"}
     resp = requests.get(page_url, headers=headers, timeout=15)
     if resp.status_code != 200:
-        return
+        return []
     soup = BeautifulSoup(resp.text, "html.parser")
     cards = soup.select(card_selector)[:limit]
+    inserted = []
     for card in cards:
         href = card.get("href", "")
         if not href:
@@ -77,8 +90,11 @@ def fetch_html_authors_page(newspaper: str, page_url: str, card_selector: str, b
         author = text_parts[0] if len(text_parts) > 0 else newspaper
         title = text_parts[1] if len(text_parts) > 1 else "Başlıksız"
         content = extract_clean_text(url)
-        save_article(author, newspaper, title, url, content)
-        import requests
+        saved = save_article(author, newspaper, title, url, content)
+        if saved:
+            inserted.append(saved)
+    return inserted
+
 
 def send_push_notifications(supabase_url, supabase_key, title, body):
     headers = {
@@ -124,8 +140,27 @@ def main():
     rss_sources = [
         ("Gazete Duvar", "https://www.gazeteduvar.com.tr/export/rss?kategori=yazarlar"),
     ]
+    new_articles = []
     for name, rss_url in rss_sources:
-        fetch_rss_source(name, rss_url, limit=15)
+        new_articles.extend(fetch_rss_source(name, rss_url, limit=15))
+
+    print(f"Eklenen yeni yazı sayısı: {len(new_articles)}")
+
+    if len(new_articles) == 1:
+        art = new_articles[0]
+        send_push_notifications(
+            SUPABASE_URL,
+            SUPABASE_KEY,
+            f"{art['newspaper']} • Yeni Yazı",
+            art["title"],
+        )
+    elif len(new_articles) > 1:
+        send_push_notifications(
+            SUPABASE_URL,
+            SUPABASE_KEY,
+            "Gasste • Yeni Yazılar",
+            f"{len(new_articles)} yeni köşe yazısı eklendi.",
+        )
 
 
 if __name__ == "__main__":
