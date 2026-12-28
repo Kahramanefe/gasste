@@ -20,7 +20,8 @@
         "foregroundImage": "./assets/icon.png",
         "backgroundColor": "#4A9BE2"
       },
-      "edgeToEdgeEnabled": true
+      "edgeToEdgeEnabled": true,
+      "package": "com.kahramanefee.gasste"
     },
     "web": {
       "favicon": "./assets/icon.png"
@@ -33,6 +34,11 @@
           "color": "#4A9BE2"
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "17fd9d9b-556c-444c-8c17-a45be0cebc44"
+      }
+    }
   }
 }
