@@ -1,0 +1,6 @@
+trafilatura
+beautifulsoup4
+requests
+supabase
+feedparser
+python-dotenv
